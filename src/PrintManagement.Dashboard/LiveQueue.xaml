@@ -1,0 +1,49 @@
+<UserControl x:Class="PrintManagement.Dashboard.LiveQueue"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="Start" Unloaded="Stop">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,10,0,14">
+            <Button DockPanel.Dock="Right" x:Name="RefreshJobs" Content="Refresh jobs"
+                    Padding="12,6" Click="RefreshNow"/>
+            <TextBlock Text="Print queue" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <CheckBox Grid.Row="1" x:Name="Live" IsChecked="True" Click="Toggle"
+                  Content="Live updates every 2 seconds" Margin="0,0,0,10"/>
+        <ListBox Grid.Row="2" x:Name="Jobs" SelectionChanged="SelectJob"
+                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 AutomationProperties.Name="Jobs for selected printer">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="4,5">
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Title}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Summary}" FontSize="12" Opacity="0.85"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="3" x:Name="Status" Margin="0,8" TextWrapping="Wrap" Text="Select a printer."/>
+        <StackPanel Grid.Row="4" Orientation="Horizontal">
+            <Button x:Name="Pause" Content="Pause" Click="ControlJob" IsEnabled="False" Padding="16,7"/>
+            <Button x:Name="Resume" Content="Resume" Click="ControlJob" IsEnabled="False"
+                    Margin="8,0,0,0" Padding="16,7"/>
+        </StackPanel>
+        <StackPanel Grid.Row="5" Margin="0,8">
+            <TextBlock x:Name="Message" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="Availability" TextWrapping="Wrap"/>
+        </StackPanel>
+        <TextBox Grid.Row="6" x:Name="Details" Height="184" Padding="10" IsReadOnly="True"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"
+                 AutomationProperties.Name="Selected job observation"/>
+    </Grid>
+</UserControl>

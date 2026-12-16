@@ -13,7 +13,11 @@ public partial class MainWindow : Window
     private PrintSubmissionResult? last;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        Queues.SelectionChanged += (_, _) => QueueView.SelectPrinter((Queues.SelectedItem as PrinterInfo)?.Name);
+    }
 
     private async Task Run(Func<Task<object>> work)
     {
@@ -52,6 +56,7 @@ public partial class MainWindow : Window
     {
         var command = ReadCommand();
         last = await Task.Run(() => service.SubmitPrintJob(command));
+        QueueView.Track(last);
         return last;
     });
 
