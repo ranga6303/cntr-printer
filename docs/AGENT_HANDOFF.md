@@ -52,3 +52,9 @@ Missing queue returned STATUS_UNAVAILABLE with OpenPrinterW error 1801.
 Xerox simulator was idle and unsuspended. Suspended Xerox queue testing remains
 unverified. No queue settings were changed.
 The local spooler fix commit includes regression tests and documentation.
+
+## 2026-12-17 — Git workflow
+
+Added guidance for focused local commits using Conventional Commits.
+Documentation only. No tests rerun. Previous results remain 48 unit and
+13 integration tests passed.

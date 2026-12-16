@@ -85,3 +85,27 @@ rawStatus is the unsigned 32-bit mask or null when unavailable.
 Always use `dotnet package add <Name> --project <Path>`. Keep versions in
 Directory.Packages.props. Never add Version attributes to PackageReference
 items in .csproj files. Keep the default VSTest runner.
+
+## Git commits
+
+Create a local commit without waiting for a separate request when a coherent
+change is complete and verified, unless the user asks to leave it uncommitted.
+Group a fix or feature with its tests and relevant documentation. Split
+independent changes. Skip empty commits and unfinished experiments.
+
+- Check `git status --short` before editing. Stage only files or hunks for the
+  current task. Preserve unrelated work, including already staged changes.
+- Run checks appropriate to the change. Review `git diff --cached` and run
+  `git diff --cached --check` before committing. Exclude generated artifacts.
+- Use Conventional Commits with the subject `type(scope): imperative summary`.
+  Choose a specific scope and a type such as `feat`, `fix`, `refactor`, `test`,
+  `docs`, or `chore`. Aim for 72 characters or fewer with no trailing period.
+  When context matters, leave a blank line and explain the reason and impact.
+- Report the short hash, subject, checks run and any remaining changes.
+  Keep commits local. Do not push to a remote.
+
+Examples
+
+- `fix(spooler): observe job status after successful submission`
+- `feat(dashboard): apply the dark theme to print controls`
+- `test(printing): cover paused jobs and failed queue lookups`
