@@ -37,6 +37,8 @@
             <WrapPanel Margin="0,18">
                 <Button Content="Validate" Click="Validate"/>
                 <Button Content="Print" Click="Print"/>
+                <Button Padding="14,7" Margin="0,0,8,0" Content="Submit Paused" Click="SubmitPaused"
+                        ToolTip="Request a pause immediately after submission. Fast jobs may finish first."/>
                 <Button Content="Check last job" Click="Observe"/>
                 <Button Content="Cancel last job" Click="Cancel"/>
             </WrapPanel>

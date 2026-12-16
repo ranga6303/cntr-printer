@@ -52,11 +52,23 @@ public partial class MainWindow : Window
         return (object?)await Task.Run(() => service.ValidatePrintCommand(command)) ?? "Validation passed";
     });
 
-    private async void Print(object sender, RoutedEventArgs e) => await Run(async () =>
+    private async void Print(object sender, RoutedEventArgs e) => await Submit(false);
+
+    private async void SubmitPaused(object sender, RoutedEventArgs e) => await Submit(true);
+
+    private Task Submit(bool pause) => Run(async () =>
     {
         var command = ReadCommand();
-        last = await Task.Run(() => service.SubmitPrintJob(command));
-        QueueView.Track(last);
+        var result = await Task.Run(() =>
+        {
+            var receipt = service.SubmitPrintJob(command);
+            // Stay on the submission worker. Do not wait for the UI or a queue refresh.
+            var request = pause && receipt.WindowsJobId is > 0
+                ? JobQueue.PauseSubmission(receipt) : null;
+            return (receipt, request);
+        });
+        last = result.receipt;
+        QueueView.Track(last, result.request);
         return last;
     });
 

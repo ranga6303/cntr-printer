@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+using PrintManagement.Printing.Contracts;
 
 namespace PrintManagement.Dashboard;
 
@@ -12,6 +13,8 @@ internal record QueueJob(JobKey Key, uint Mask, uint PagesPrinted)
     public bool Finished => (Mask & (128 | 4096 | 256 | 4)) != 0;
     public bool Paused => (Mask & 1) != 0;
 }
+
+internal sealed record ControlResult(string Message, QueueJob? AcceptedJob = null);
 
 internal static class JobQueue
 {
@@ -25,7 +28,26 @@ internal static class JobQueue
         return Query(handle, null);
     }
 
-    public static string Change(string printer, JobKey key, bool pause)
+    public static ControlResult PauseSubmission(PrintSubmissionResult receipt)
+    {
+        if (receipt.WindowsJobId is not > 0) return new("No Windows job ID was returned.");
+        try
+        {
+            // The dashboard's unique reference is the document name passed to StartDocW.
+            return Change(receipt.PrinterName, (uint)receipt.WindowsJobId, receipt.JobReferenceId, true, null);
+        }
+        catch (Exception ex)
+        {
+            // A control failure must never discard an existing submission receipt.
+            return new($"Could not pause job {receipt.WindowsJobId}. {ex.Message}");
+        }
+    }
+
+    public static string Change(string printer, JobKey key, bool pause, bool pausePending = false) =>
+        Change(printer, key.Id, key.Document, pause, key, pausePending).Message;
+
+    private static ControlResult Change(string printer, uint id, string document, bool pause, JobKey? expected,
+        bool pausePending = false)
     {
         try
         {
@@ -39,26 +61,29 @@ internal static class JobQueue
         }
         catch (Win32Exception e) when (e.NativeErrorCode == AccessDenied)
         {
-            return $"Access denied for job {key.Id}. Use the job owner's account or request Manage Documents permission.";
+            return new($"Access denied for job {id}. Use the job owner's account or request Manage Documents permission.");
         }
 
-        string Send(uint access)
+        ControlResult Send(uint access)
         {
             using var handle = Open(printer, access);
             try
             {
-                var job = Query(handle, key.Id).SingleOrDefault();
-                if (job == null || job.Key != key || job.Finished)
-                    return $"Job {key.Id} has finished, disappeared or changed. No command sent.";
-                if (job.Paused == pause)
-                    return $"Job {key.Id} is already {(pause ? "paused" : "unpaused")}.";
-                if (!SetJobW(handle, key.Id, 0, 0, pause ? JobControlPause : JobControlResume))
+                var job = Query(handle, id).SingleOrDefault();
+                if (job == null || job.Finished)
+                    return new($"Job {id} finished or left the queue before it could be {(pause ? "paused" : "resumed")}.");
+                if (job.Key.Id != id || job.Key.Document != document || (expected.HasValue && job.Key != expected))
+                    return new($"Job {id} changed identity. No command sent.");
+                // An accepted pause may not yet be visible when the operator clicks Resume.
+                if (job.Paused == pause && !pausePending)
+                    return new($"Job {id} is already {(pause ? "paused" : "unpaused")}.", job);
+                if (!SetJobW(handle, id, 0, 0, pause ? JobControlPause : JobControlResume))
                     throw Error("SetJobW");
-                return $"{(pause ? "Pause" : "Resume")} request accepted for job {key.Id}.";
+                return new($"{(pause ? "Pause" : "Resume")} request accepted for job {id}.", job);
             }
             catch (Win32Exception e) when (e.NativeErrorCode == InvalidParameter)
             {
-                return $"Job {key.Id} is no longer available for this action.";
+                return new($"Job {id} is no longer available. It may have finished before the {(pause ? "pause" : "resume")} request.");
             }
         }
     }

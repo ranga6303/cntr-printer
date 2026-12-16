@@ -3,11 +3,12 @@ using PrintManagement.Printing.Observation;
 
 namespace PrintManagement.Dashboard;
 
-internal sealed record JobRow(JobKey Key, PrintSubmissionResult Observation, QueueJob? Current)
+internal sealed record JobRow(JobKey Key, PrintSubmissionResult Observation, QueueJob? Current, bool PauseRequested = false)
 {
     public string Title => $"#{Key.Id}   {Key.Document}";
-    public string Summary => $"{Observation.SpoolerState}   ·   {Key.Owner}";
+    public string Summary => $"{(PauseRequested ? "Pause requested" : Observation.SpoolerState.ToString())}   ·   {Key.Owner}";
     public bool CanControl => Current is { Finished: false };
+    public bool CanResume => CanControl && (PauseRequested || Current!.Paused);
 }
 
 internal sealed class QueueHistory
@@ -15,7 +16,17 @@ internal sealed class QueueHistory
     public JobRow[] Rows { get; private set; } = [];
     private PrintSubmissionResult? pending;
 
-    public void Track(PrintSubmissionResult submission) => pending = submission;
+    public void Track(PrintSubmissionResult submission, QueueJob? pauseAccepted = null)
+    {
+        pending = submission;
+        if (pauseAccepted == null) return;
+
+        // Enable Resume immediately, but only report PAUSED when Windows sets the bit.
+        var observation = SpoolerStatusEvaluator.Evaluate(submission, pauseAccepted.Mask);
+        var row = new JobRow(pauseAccepted.Key, observation, pauseAccepted, !pauseAccepted.Paused);
+        Rows = [row, .. Rows.Where(old => old.Key != row.Key)];
+        pending = null;
+    }
 
     public void Update(string printer, QueueJob[] jobs)
     {

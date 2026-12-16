@@ -52,12 +52,15 @@ public partial class LiveQueue : UserControl
         Refresh();
     }
 
-    public void Track(PrintSubmissionResult receipt)
+    internal void Track(PrintSubmissionResult receipt, ControlResult? request)
     {
+        Message.Text = request?.Message ?? "";
         if (receipt.PrinterName != printer || receipt.WindowsJobId is not > 0) return;
-        histories[receipt.PrinterName].Track(receipt);
+        var history = histories[receipt.PrinterName];
+        history.Track(receipt, request?.AcceptedJob);
         submittedId = receipt.WindowsJobId;
         version++;
+        if (request?.AcceptedJob != null) ShowRows(history);
         Refresh();
     }
 
@@ -98,6 +101,11 @@ public partial class LiveQueue : UserControl
             RefreshJobs.IsEnabled = printer != null && !changing;
             if (requested) _ = Dispatcher.InvokeAsync(Refresh);
         }
+        ShowRows(history);
+    }
+
+    private void ShowRows(QueueHistory history)
+    {
         var selected = (Jobs.SelectedItem as JobRow)?.Key;
         Jobs.ItemsSource = history.Rows;
         Jobs.SelectedItem = history.Rows.FirstOrDefault(row => row.Key.Id == submittedId)
@@ -114,8 +122,8 @@ public partial class LiveQueue : UserControl
     private void UpdateDetails()
     {
         var row = Jobs.SelectedItem as JobRow;
-        Pause.IsEnabled = !changing && row?.Current is { Finished: false, Paused: false };
-        Resume.IsEnabled = !changing && row?.Current is { Finished: false, Paused: true };
+        Pause.IsEnabled = !changing && row is { CanControl: true, CanResume: false };
+        Resume.IsEnabled = !changing && row?.CanResume == true;
         Availability.Text = row switch
         {
             null => "",
@@ -150,7 +158,7 @@ public partial class LiveQueue : UserControl
         Message.Text = $"Contacting spooler for job {row.Key.Id}…";
         try
         {
-            string result = await Task.Run(() => JobQueue.Change(name, row.Key, pause));
+            string result = await Task.Run(() => JobQueue.Change(name, row.Key, pause, row.PauseRequested));
             if (printer == name) Message.Text = result;
         }
         catch (Exception ex)
