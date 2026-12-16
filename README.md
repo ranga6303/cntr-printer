@@ -35,7 +35,10 @@ dotnet run --project src/PrintManagement.Dashboard --configuration Release --no-
 Select a queue explicitly, browse to a PDF and optionally enter one-based
 pages such as `3,1-2`. For Microsoft Print to PDF, enter a **new absolute**
 output path ending in .pdf. Leave that field blank for physical printers.
-Validate first. Print creates a real job. Check last job polls once and
+Validate first. Print creates a real job and queries its status once after
+successful submission. A suspended queue can still report an individual
+job as QUEUED (mask 0, empty flags). PAUSED requires the job's pause flag.
+Check last job refreshes the observation and
 Cancel last job targets that submission, regardless of the current selection.
 The dashboard retains one job in memory. Review unknown results before
 submitting again.

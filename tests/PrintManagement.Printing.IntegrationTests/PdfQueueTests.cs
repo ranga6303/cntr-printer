@@ -32,6 +32,10 @@ public sealed class PdfQueueTests(ITestOutputHelper log) : IDisposable
         Assert.True(job.SubmissionOutcome == SubmissionOutcome.SUBMITTED, job.ToString());
         Assert.True(job.WindowsJobId > 0);
         Assert.NotNull(job.SubmittedAt);
+        Assert.NotEqual(SpoolerState.NOT_OBSERVED, job.SpoolerState);
+        Assert.NotNull(job.ObservedAt);
+        Assert.Null(job.Error);
+        Assert.False(job.StatusFlags.IsDefault);
         var observation = service.GetPrintJobStatus(job);
         log.WriteLine($"Job {job.WindowsJobId}: {observation.SpoolerState} {observation.Error}");
         Assert.NotEqual(SpoolerState.STATUS_UNAVAILABLE, observation.SpoolerState);
@@ -115,7 +119,7 @@ public sealed class PdfQueueTests(ITestOutputHelper log) : IDisposable
     }
 
     [Fact]
-    public void CancelOwnOpenJob()
+    public void ObservePauseAndCancelOwnOpenJob()
     {
         var command = Create(1);
         var caps = service.GetPrinterCapabilities(Queue);
@@ -133,11 +137,46 @@ public sealed class PdfQueueTests(ITestOutputHelper log) : IDisposable
             var active = service.GetPrintJobStatus(job);
             log.WriteLine($"Open job {id}: {active.SpoolerState}, mask {active.RawStatusMask}, {active.Error}");
             Assert.NotNull(active.RawStatusMask);
-            var result = service.CancelPrintJob(active);
+            Assert.NotNull(active.ObservedAt);
+            Assert.Equal(active.SpoolerState, active.LastConfirmedSpoolerState);
+            if ((active.RawStatusMask.Value & 8) != 0)
+                Assert.Contains("JOB_STATUS_SPOOLING", active.StatusFlags);
+
+            using var printer = WinSpoolNative.Open(Queue);
+            const uint jobControlPause = 1;
+            if (!WinSpoolNative.SetJobW(printer, id, 0, 0, jobControlPause))
+                throw WinSpoolNative.Error("SetJobW pause");
+            var paused = service.GetPrintJobStatus(active);
+            log.WriteLine($"Paused job {id}: {paused.SpoolerState}, mask {paused.RawStatusMask}, {paused.Error}");
+            Assert.Equal(SpoolerState.PAUSED, paused.SpoolerState);
+            Assert.Equal(SpoolerState.PAUSED, paused.LastConfirmedSpoolerState);
+            Assert.NotNull(paused.ObservedAt);
+            Assert.Equal(1u, paused.RawStatusMask & 1u);
+            Assert.Contains("JOB_STATUS_PAUSED", paused.StatusFlags);
+            var result = service.CancelPrintJob(paused);
             Assert.True(result.Outcome == CancellationOutcome.CANCEL_REQUEST_ACCEPTED, result.ToString());
             Assert.NotEqual(SpoolerState.CANCELLED, service.GetPrintJobStatus(active).SpoolerState);
         }
         finally { GdiNative.AbortDoc(dc); }
+    }
+
+    [Fact]
+    public void MissingQueueReportsWin32FailureWithoutLosingSubmission()
+    {
+        var job = new PrintSubmissionResult("test", $"Missing-{Guid.NewGuid():N}", 1,
+            SubmissionOutcome.SUBMITTED, DateTimeOffset.UtcNow) { LastConfirmedSpoolerState = SpoolerState.PRINTING };
+        var observation = service.GetPrintJobStatus(job);
+        Assert.Equal(SubmissionOutcome.SUBMITTED, observation.SubmissionOutcome);
+        Assert.Equal(job.WindowsJobId, observation.WindowsJobId);
+        Assert.Equal(SpoolerState.STATUS_UNAVAILABLE, observation.SpoolerState);
+        Assert.Equal(SpoolerState.PRINTING, observation.LastConfirmedSpoolerState);
+        Assert.Null(observation.RawStatusMask);
+        Assert.Empty(observation.StatusFlags);
+        Assert.NotNull(observation.ObservedAt);
+        Assert.NotNull(observation.Error);
+        Assert.Equal("OpenPrinterW", observation.Error.Operation);
+        Assert.True(observation.Error.Win32ErrorCode > 0);
+        log.WriteLine(observation.Error.ToString());
     }
 
     [Fact]

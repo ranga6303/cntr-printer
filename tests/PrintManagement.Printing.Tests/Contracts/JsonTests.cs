@@ -4,6 +4,22 @@ namespace PrintManagement.Printing.Tests;
 
 public class JsonTests
 {
+    [Theory]
+    [InlineData(0, "QUEUED", 0)]
+    [InlineData(8, "SPOOLING", 1)]
+    [InlineData(9, "PAUSED", 2)]
+    public void DashboardSerializesLatestObservation(int mask, string state, int flagCount)
+    {
+        var job = new PrintSubmissionResult("r", "p", 17, SubmissionOutcome.SUBMITTED, DateTimeOffset.UtcNow);
+        object result = SpoolerStatusEvaluator.Evaluate(job, (uint)mask);
+        var json = JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web);
+        Assert.Equal(state, json.GetProperty("spoolerState").GetString());
+        Assert.Equal(state, json.GetProperty("lastConfirmedSpoolerState").GetString());
+        Assert.Equal((uint)mask, json.GetProperty("rawStatusMask").GetUInt32());
+        Assert.Equal(flagCount, json.GetProperty("statusFlags").GetArrayLength());
+        Assert.Equal(((PrintJobObservation)result).ObservedAt, json.GetProperty("observedAt").GetDateTimeOffset());
+    }
+
     [Fact]
     public void WireFormat()
     {

@@ -37,3 +37,18 @@ No physical completion or confirmed cancellation is inferred.
 The dashboard compiled. Manual UI review and on-site checks remain open.
 Verify copies, duplex, tray mapping, scaling and driver-specific preferences
 on each physical device using the checklist. No known build blockers.
+
+## 2026-12-17 — Initial spooler observation
+
+SubmitPrintJob now queries GetJobW once after confirmed submission. The dashboard
+serializes that observation directly. Check last job still refreshes the snapshot.
+The prior NOT_OBSERVED response came from returning the GDI receipt unqueried.
+Corrected SYSTEMTIME alignment after Status in JOB_INFO_2W separately.
+
+Release build in bin/Observation passed with no warnings or errors while the
+standard dashboard was running. 48 unit and 13 integration tests passed.
+Microsoft Print to PDF job 178 moved from SPOOLING (8) to PAUSED (9).
+Missing queue returned STATUS_UNAVAILABLE with OpenPrinterW error 1801.
+Xerox simulator was idle and unsuspended. Suspended Xerox queue testing remains
+unverified. No queue settings were changed.
+The local spooler fix commit includes regression tests and documentation.

@@ -41,16 +41,24 @@ public sealed class WindowsPrintingService : IWindowsPrintingService
 
     public PrintSubmissionResult SubmitPrintJob(PrintCommand command, CancellationToken token = default)
     {
+        PrintSubmissionResult submission;
         try
         {
             var (caps, document) = Prepare(command, token);
-            return submitter.Submit(command, caps, document, token);
+            submission = submitter.Submit(command, caps, document, token);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             return new(command.JobReferenceId, command.PrinterName, null, SubmissionOutcome.SUBMISSION_FAILED,
                 null, PrintErrorDetail.From(e, "Prepare submission"));
         }
+
+        // EndDoc committed the job. A late cancellation or failed lookup must
+        // never turn that receipt into a failed submission or lose its ID.
+        if (submission.SubmissionOutcome != SubmissionOutcome.SUBMITTED || submission.WindowsJobId is not > 0)
+            return submission;
+
+        return observer.GetPrintJobStatus(submission, CancellationToken.None);
     }
 
     public PrintJobObservation GetPrintJobStatus(PrintSubmissionResult previous, CancellationToken token = default) =>

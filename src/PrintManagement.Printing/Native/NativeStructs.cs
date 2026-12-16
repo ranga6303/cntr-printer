@@ -59,6 +59,7 @@ internal struct JOB_INFO_2W
     public nint Printer, Machine, User, Document, Notify, DataType, Processor, Parameters,
         Driver, DevMode, StatusText, Security;
     public uint Status, Priority, Position, Start, Until, TotalPages, Size;
-    public long SubmittedLow, SubmittedHigh;
+    // SYSTEMTIME is eight WORDs, aligned to two bytes even on x64.
+    public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds;
     public uint Time, PagesPrinted;
 }
