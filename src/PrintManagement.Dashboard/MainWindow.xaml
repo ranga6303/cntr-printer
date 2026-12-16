@@ -1,4 +1,45 @@
 <Window x:Class="PrintManagement.Dashboard.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Print Management" Height="450" Width="800" />
+    Title="Print Management" Width="760" Height="650" MinWidth="560" MinHeight="520"
+    Background="#F3F6FA" Loaded="Refresh">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="6"/>
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,10,0,5"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="24" x:Name="Panel">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Print a PDF" FontSize="24" FontWeight="SemiBold"/>
+            <TextBlock Text="Printer"/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Refresh" Click="Refresh"/>
+                <ComboBox x:Name="Queues" DisplayMemberPath="Name" Padding="6"/>
+            </DockPanel>
+            <TextBlock Text="Source PDF"/>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Browse" Click="Browse"/>
+                <TextBox x:Name="SourcePath"/>
+            </DockPanel>
+            <TextBlock Text="New output path for Microsoft Print to PDF only"/>
+            <TextBox x:Name="Destination"/>
+            <TextBlock Text="Pages (for example 1-3,5) • Leave blank for all pages"/>
+            <TextBox x:Name="Pages"/>
+            <WrapPanel Margin="0,18">
+                <Button Content="Validate" Click="Validate"/>
+                <Button Content="Print" Click="Print"/>
+                <Button Content="Check last job" Click="Observe"/>
+                <Button Content="Cancel last job" Click="Cancel"/>
+            </WrapPanel>
+        </StackPanel>
+        <TextBox x:Name="Result" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                 FontFamily="Consolas" Background="#16263A" Foreground="White" Padding="12"/>
+    </DockPanel>
+</Window>
