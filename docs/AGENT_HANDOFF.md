@@ -37,6 +37,9 @@ No physical completion or confirmed cancellation is inferred.
 The dashboard compiled. Manual UI review and on-site checks remain open.
 Verify copies, duplex, tray mapping, scaling and driver-specific preferences
 on each physical device using the checklist. No known build blockers.
+## Dashboard dark theme
+
+Enabled WPF Dark mode across the app. Two running instances locked the standard Release executable. The isolated bin/DarkTheme Release build passed with zero warnings and errors. No tests rerun for this XAML change. Visual review remains open.
 
 ## 2026-12-17 — Initial spooler observation
 

@@ -1,90 +1,104 @@
-# WindowsPrintingService Phase 1
 
-Read docs/AGENT_HANDOFF.md at session start. Update it before ending every
-session with changes, checks, unresolved decisions and next steps.
+# AGENTS.md — WindowsPrintingService (Phase 1 MVP)
 
-## Boundaries
+## 1. Session Protocol
+1. Read `AGENTS.md` and `docs/AGENT_HANDOFF.md` before modifying any files.
+2. Execute all builds, tests, and Win32 printing validations natively on Windows 11 (`win-x64`), never in WSL or Linux containers.
+3. Update `docs/AGENT_HANDOFF.md` at the end of every session with completed milestones, test counts, and open blockers.
+4. Keep commits focused and local; do not push to remote repositories or commit generated PDFs, `bin/`, or `obj/`.
 
-The WPF dashboard hosts PrintManagement.Printing in process. Keep the library
-free of WPF. Phase 1 covers printer discovery, PDF preparation, explicit
-submission, job observation and user-requested cancellation.
+---
 
-- No HTTP or IPC server and no Windows Service.
-- Never mutate PRINTER_ATTRIBUTE_KEEPPRINTEDJOBS.
-- Require an explicit printer. Fail visibly if unavailable. Never silently
-  fall back to the default printer.
-- No automatic retries. An uncertain submission could already have printed.
-- Keep submission acceptance separate from spooler outcome and physical output.
+## 2. Project Identity & Scope
+- **Domain:** College Xerox centre print management MVP (Phase 1: Windows Printing Subsystem).
+- **Runtime & Tooling:** Windows 11 (`win-x64`), .NET 10 LTS (`10.0.405`), `net10.0-windows`, VS Code with C# Dev Kit.
+- **Architecture:** In-process C# class library (`PrintManagement.Printing`) embedded inside a minimal WPF desktop shell (`PrintManagement.Dashboard`).
+- **Core Principle:** Report what Windows confirms, never what we assume happened. Durable order lifecycle, business idempotency, and retry decisions belong to the future Java Spring Boot backend.
 
-## Observation
+### Solution Layout
+- `src/PrintManagement.Printing` — Pure Windows printing class library (`net10.0-windows`, zero WPF dependencies).
+- `src/PrintManagement.Dashboard` — Minimal WPF shell exercising `IWindowsPrintingService`.
+- `tests/PrintManagement.Printing.Tests` — Fast, deterministic xUnit unit tests (using controlled test doubles).
+- `tests/PrintManagement.Printing.IntegrationTests` — Real Windows Spooler + `Microsoft Print to PDF` integration and performance tests.
 
-Evaluate the GetJobW status bitmask in this priority order. First match wins.
+---
 
-```text
-ERROR -> ACTION_REQUIRED -> PAUSED -> SPOOLER_REPORTED_PRINTED -> SPOOLER_REPORTED_COMPLETE -> REMOVED/CANCELLED -> REMOVAL_PENDING -> PRINTING -> SPOOLING -> RETAINED -> QUEUED -> UNKNOWN
-```
+## 3. Hard Constraints & Explicit Non-Goals
 
-For a missing job preserve previously confirmed completion or cancellation.
-Otherwise report PURGED_OUTCOME_UNKNOWN. Disappearance alone proves neither
-success nor cancellation. A cancellation request alone is not confirmation.
-Keep query failures distinct from a confirmed missing job.
+### Hard Constraints
+- Use standard Windows printing APIs (`winspool.drv`, `gdi32.dll`) and existing installed printer drivers only.
+- Prioritize GDI submission (`CreateDCW`, `StartDocW`, `StartPage`, `EndPage`, `EndDoc`, `AbortDoc`, `DeleteDC`) paired with a validated open-source PDF rendering library. Do NOT use `StartDocPrinterW`/`WritePrinter` RAW submission as the primary PDF pipeline.
+- Never silently fall back to the Windows default printer; require an explicit `printerName`.
+- Never mutate global printer defaults, printer drivers, Spooler service state, or `PRINTER_ATTRIBUTE_KEEPPRINTEDJOBS`.
+- Never delegate PDF page selection (`1-3,5`, exclusions, parity, reverse order) to `DEVMODEW`—handle page selection and N-up/scaling transformations in document preparation, and apply copies/collation/scaling/N-up exactly once.
+- Never automatically retry ambiguous or partially submitted print jobs.
+- Wrap every Win32 `HANDLE` and `HDC` in a `SafeHandle` (`SafePrinterHandle`, `SafeDeviceContextHandle`) so handles release deterministically on both success and failure paths.
+- Central Package Management is active (`Directory.Packages.props`): always add NuGet packages via `dotnet package add <PackageName> --project <ProjectPath>` and never put `Version="..."` attributes inside `.csproj` files.
 
-## Mandatory JSON contracts
+### Explicit Non-Goals (Do Not Implement)
+- Separate Windows Service, HTTP server, REST/SSE endpoints, IPC server, or adapter terminology/project.
+- Custom spooler, custom printer driver, custom PDF renderer, or manufacturer-specific printer SDKs/protocols.
+- Direct USB/COM/TCP port `9100` hardware I/O, UI automation, keyboard/mouse simulation, or shell PDF viewer commands.
+- Java backend, database integration, authentication, payments, pricing, business scheduling, or production installers.
 
-Proposed Phase 1 field definitions pending review. All keys below are required.
-Use camelCase, UUID strings for commandId and UTC ISO 8601 timestamps.
-Carry the same commandId and printerName through all three DTOs.
+---
 
-### PrintCommand
+## 4. Mandatory Contracts & State Rules
 
+### A. Submission Outcomes (`SubmissionOutcome`)
+- `SUBMITTED`: `StartDocW` succeeded, positive `windowsJobId` captured, all intended pages submitted, and `EndDoc` succeeded.
+- `SUBMISSION_FAILED`: Definitive failure occurred *before* Windows accepted/created a print job (safe for future backend to evaluate retry).
+- `SUBMISSION_UNKNOWN`: Failure, timeout, or exception occurred *after* submission began without confirmed completion (including `StartDocW` succeeding but page rendering or `EndDoc` failing, or acceptance without capturing `windowsJobId`). Preserve `windowsJobId` if captured. **Never auto-retry.**
+
+### B. `GetJobW` Bitmask Evaluation Priority (`SpoolerState`)
+Evaluate `JOB_INFO_2W.Status` (`DWORD`) in this exact priority order while preserving `rawStatusMask` (`uint?`) and all decoded `statusFlags`:
+1. `JOB_STATUS_ERROR` -> `SPOOLER_ERROR`
+2. `JOB_STATUS_PAPEROUT | JOB_STATUS_OFFLINE | JOB_STATUS_USER_INTERVENTION | JOB_STATUS_BLOCKED_DEVQ` -> `ACTION_REQUIRED`
+3. `JOB_STATUS_PAUSED` -> `PAUSED`
+4. `JOB_STATUS_PRINTED` -> `SPOOLER_REPORTED_PRINTED`
+5. `JOB_STATUS_COMPLETE` -> `SPOOLER_REPORTED_COMPLETE`
+6. `JOB_STATUS_DELETED` -> `REMOVED` (or `CANCELLED` only when independent cancellation evidence confirms it)
+7. `JOB_STATUS_DELETING` -> `REMOVAL_PENDING`
+8. `JOB_STATUS_PRINTING` -> `PRINTING`
+9. `JOB_STATUS_SPOOLING` -> `SPOOLING`
+10. `JOB_STATUS_RETAINED` -> `RETAINED`
+11. Successful observation with `Status == 0` -> `QUEUED`
+12. Unclassified non-zero status mask -> `UNKNOWN`
+
+### C. Missing Job & Unavailable Observation Rules
+- **Observation Unavailable** (RPC/spooler outage, access denied, invalid handle/printer name): Return `STATUS_UNAVAILABLE`, `rawStatusMask: null`, `statusFlags: []`, and preserve last confirmed observation and completion/cancellation evidence.
+- **Confirmed Job Absence** (job disappeared from spooler queue):
+  - Preserve previously observed `SPOOLER_REPORTED_PRINTED` or `SPOOLER_REPORTED_COMPLETE`.
+  - Otherwise preserve independently confirmed `CANCELLED` or `REMOVED`.
+  - Otherwise return `PURGED_OUTCOME_UNKNOWN`. Never infer successful printing from job disappearance after `QUEUED`, `SPOOLING`, `PRINTING`, or `PAUSED`.
+
+### D. Cancellation Outcomes (`CancellationOutcome`)
+- `CANCEL_REQUEST_ACCEPTED` | `CANCEL_CONFIRMED` | `CANCEL_FAILED` | `CANCEL_UNKNOWN`
+- `SetJobW` (`JOB_CONTROL_CANCEL`) acceptance is `CANCEL_REQUEST_ACCEPTED`, not `CANCEL_CONFIRMED`. Disappearance alone after a cancel request is not sufficient confirmation.
+
+### E. Unattended `Microsoft Print to PDF`
+- Set `DOCINFOW.lpszOutput` to a unique, writable absolute output file path when testing `Microsoft Print to PDF` (`PORTPROMPT:`).
+- Set `DOCINFOW.lpszOutput` to `null` for all physical printer submissions.
+
+### F. Observation & Submission DTO Schema
 ```json
 {
-  "commandId": "5fa57842-1b0e-4b36-902c-a01a319c0cde",
-  "printerName": "Office",
-  "pdfPath": "C:\\Documents\\sample.pdf",
-  "copies": 1
-}
-```
-
-Require nonblank printerName, an absolute PDF path and positive integer copies.
-
-### SubmissionResult
-
-```json
-{
-  "commandId": "5fa57842-1b0e-4b36-902c-a01a319c0cde",
-  "printerName": "Office",
-  "accepted": true,
-  "jobId": 42,
+  "jobReferenceId": "req_98f2a1c0",
+  "printerName": "Microsoft Print to PDF",
+  "windowsJobId": 17,
+  "pipeline": "GDI_PDFIUM",
+  "submissionOutcome": "SUBMITTED",
+  "spoolerState": "PURGED_OUTCOME_UNKNOWN",
+  "lastConfirmedSpoolerState": "PRINTING",
+  "rawStatusMask": null,
+  "statusFlags": [],
+  "observedAt": "2026-12-16T20:45:00+05:30",
+  "submittedAt": "2026-12-16T20:44:58+05:30",
   "error": null
 }
 ```
 
-accepted is boolean. On acceptance return a positive integer jobId and null
-error. On failure return null jobId and a nonempty error string.
-
-### JobObservation
-
-```json
-{
-  "commandId": "5fa57842-1b0e-4b36-902c-a01a319c0cde",
-  "printerName": "Office",
-  "jobId": 42,
-  "observedAtUtc": "2026-12-16T15:00:00Z",
-  "status": "QUEUED",
-  "rawStatus": 0
-}
-```
-
-Use the accepted jobId. status is one of the states above, including
-PURGED_OUTCOME_UNKNOWN. REMOVED and CANCELLED are separate values.
-rawStatus is the unsigned 32-bit mask or null when unavailable.
-
-## Packages
-
-Always use `dotnet package add <Name> --project <Path>`. Keep versions in
-Directory.Packages.props. Never add Version attributes to PackageReference
-items in .csproj files. Keep the default VSTest runner.
+Read AGENTS.md at session start and update this file before ending each session.
 
 ## Git commits
 
